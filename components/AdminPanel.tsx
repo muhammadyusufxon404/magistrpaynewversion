@@ -37,6 +37,18 @@ const AdminPanel: React.FC = () => {
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null);
   const [paymentSearchTerm, setPaymentSearchTerm] = useState('');
 
+  // Excel import selection modal state
+  const [excelImportData, setExcelImportData] = useState<{
+    successCount: number;
+    errorCount: number;
+    payments: Omit<Payment, 'id'>[];
+    newSubjects: Subject[];
+    newTeachers: { name: string; subjectNames: string[] }[];
+    newAdmins: { name: string; username: string }[];
+    selectedAdmins: Record<string, boolean>;
+    selectedTeachers: Record<string, boolean>;
+  } | null>(null);
+
   useEffect(() => {
     fetchData();
   }, []);
@@ -352,8 +364,8 @@ const AdminPanel: React.FC = () => {
       }
 
       const newPayments: Omit<Payment, 'id'>[] = [];
-      const newTeachersMap: Map<string, Teacher> = new Map();
-      const newAdminsMap: Map<string, User> = new Map();
+      const newTeachersMap: Map<string, { name: string; subjectNames: string[] }> = new Map();
+      const newAdminsMap: Map<string, { name: string; username: string }> = new Map();
       const newSubjectsMap: Map<string, Subject> = new Map();
 
       let successCount = 0;
@@ -361,7 +373,6 @@ const AdminPanel: React.FC = () => {
 
       for (const row of json as any[]) {
         try {
-          // Normalize keys to lowercase and remove spaces and quotes to match reliably
           const normalizeKey = (k: string) => String(k).toLowerCase().replace(/['"`‘\s]/g, '');
           const normalizedRow: Record<string, any> = {};
 
@@ -371,7 +382,6 @@ const AdminPanel: React.FC = () => {
 
           const studentName = String(normalizedRow['ismi'] || '').trim();
 
-          // Skip summary/statistics rows from bot-generated reports
           const lowerName = studentName.toLowerCase();
           if (
             lowerName.includes('jami') ||
@@ -401,6 +411,7 @@ const AdminPanel: React.FC = () => {
           if (paymentTypeStr.includes('click')) pType = PaymentType.CLICK;
           else if (paymentTypeStr.includes('terminal') || paymentTypeStr.includes('karta')) pType = PaymentType.TERMINAL;
 
+          // Fan
           let matchedCourse =
             subjects.find(s => s.name.toLowerCase() === courseNameStr.toLowerCase()) ||
             Array.from(newSubjectsMap.values()).find(s => s.name.toLowerCase() === courseNameStr.toLowerCase());
@@ -410,22 +421,28 @@ const AdminPanel: React.FC = () => {
             newSubjectsMap.set(courseNameStr.toLowerCase(), matchedCourse);
           }
 
-          let matchedTeacher =
-            teachers.find(t => t.name.toLowerCase() === teacherNameStr.toLowerCase()) ||
-            Array.from(newTeachersMap.values()).find(t => t.name.toLowerCase() === teacherNameStr.toLowerCase());
-
-          if (!matchedTeacher && teacherNameStr) {
-            matchedTeacher = { id: `teacher_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`, name: teacherNameStr, subjectIds: matchedCourse ? [matchedCourse.id] : [] };
-            newTeachersMap.set(teacherNameStr.toLowerCase(), matchedTeacher);
+          // Ustoz (agar CRM ro'yxatida yo'q bo'lsa yangilariga qo'shiladi)
+          const existingTeacher = teachers.find(t => t.name.toLowerCase() === teacherNameStr.toLowerCase());
+          if (!existingTeacher && teacherNameStr) {
+            const key = teacherNameStr.toLowerCase();
+            const prev = newTeachersMap.get(key);
+            const subs = prev ? [...prev.subjectNames] : [];
+            if (courseNameStr && !subs.includes(courseNameStr)) {
+              subs.push(courseNameStr);
+            }
+            newTeachersMap.set(key, { name: teacherNameStr, subjectNames: subs });
           }
 
-          let matchedAdmin =
-            admins.find(a => a.name.toLowerCase() === adminNameStr.toLowerCase() || a.username.toLowerCase() === adminNameStr.toLowerCase()) ||
-            Array.from(newAdminsMap.values()).find(a => a.name.toLowerCase() === adminNameStr.toLowerCase() || a.username.toLowerCase() === adminNameStr.toLowerCase());
-
-          if (!matchedAdmin && adminNameStr) {
-            matchedAdmin = { id: `admin_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`, name: adminNameStr, username: adminNameStr.replace(/\s+/g, '_').toLowerCase(), role: Role.ADMIN };
-            newAdminsMap.set(adminNameStr.toLowerCase(), matchedAdmin);
+          // Admin (agar CRM ro'yxatida yo'q bo'lsa yangilariga qo'shiladi)
+          const existingAdmin = admins.find(a => a.name.toLowerCase() === adminNameStr.toLowerCase() || a.username.toLowerCase() === adminNameStr.toLowerCase());
+          if (!existingAdmin && adminNameStr) {
+            const key = adminNameStr.toLowerCase();
+            if (!newAdminsMap.has(key)) {
+              newAdminsMap.set(key, {
+                name: adminNameStr,
+                username: adminNameStr.replace(/\s+/g, '_').toLowerCase()
+              });
+            }
           }
 
           let dateStr = new Date().toISOString();
@@ -447,14 +464,14 @@ const AdminPanel: React.FC = () => {
           newPayments.push({
             studentName,
             amount,
-            courseId: matchedCourse?.id || `course_unknown`,
+            courseId: matchedCourse?.id || 'course_unknown',
             courseName: matchedCourse ? matchedCourse.name : (courseNameStr || '-'),
             month: String(normalizedRow['oy'] || '').trim(),
             note: String(normalizedRow['izoh'] || '').trim(),
-            adminId: matchedAdmin?.id || `admin_unknown`,
-            adminName: matchedAdmin ? matchedAdmin.name : (adminNameStr || '-'),
-            teacherId: matchedTeacher?.id || `teacher_unknown`,
-            teacherName: matchedTeacher ? matchedTeacher.name : (teacherNameStr || '-'),
+            adminId: existingAdmin?.id || 'admin_unknown',
+            adminName: existingAdmin ? existingAdmin.name : (adminNameStr || '-'),
+            teacherId: existingTeacher?.id || 'teacher_unknown',
+            teacherName: existingTeacher ? existingTeacher.name : (teacherNameStr || '-'),
             paymentType: pType,
             date: dateStr,
           });
@@ -464,70 +481,110 @@ const AdminPanel: React.FC = () => {
         }
       }
 
-      if (successCount > 0) {
-        if (window.confirm(`${successCount} ta to'lov topildi. Qoshimcha tarzda nomi noma'lum bo'lgan ustozlar va fanlar avtomatik yaratiladi. Bazaga qo'shilsinmi? (Xatolar: ${errorCount})`)) {
-
-          // Auto add missing subjects, teachers, and admins individually over DataService before adding payments
-          for (const subj of Array.from(newSubjectsMap.values())) {
-            await DataService.addSubject(subj.name);
-          }
-
-          // Re-fetch to get correct IDs from DataService since addSubject creates its own ID
-          const updatedSubjects = await DataService.getSubjects();
-
-          for (const teacher of Array.from(newTeachersMap.values())) {
-            // Determine linked subject ids correctly
-            const subjectIds = teacher.subjectIds.map(oldId => {
-              const tempSubj = Array.from(newSubjectsMap.values()).find(s => s.id === oldId);
-              if (tempSubj) {
-                const realSubj = updatedSubjects.find(s => s.name === tempSubj.name);
-                return realSubj?.id || oldId;
-              }
-              return oldId;
-            });
-            await DataService.addTeacher(teacher.name, subjectIds);
-          }
-
-          for (const admin of Array.from(newAdminsMap.values())) {
-            await DataService.addAdmin(admin.name, admin.username, '');
-          }
-
-          // Delay 500ms for dataService persistence sync to finish for all the entities we created.
-          await new Promise(r => setTimeout(r, 500));
-
-          // Now resolve the payment objects strictly to the actual IDs
-          const [finalSubjects, finalTeachers, finalAdmins] = await Promise.all([
-            DataService.getSubjects(),
-            DataService.getTeachers(),
-            DataService.getAdmins()
-          ]);
-
-          const finalPaymentsToSave = newPayments.map(p => {
-            const fSubj = finalSubjects.find(s => s.name === p.courseName);
-            const fTeach = finalTeachers.find(t => t.name === p.teacherName);
-            const fAdmin = finalAdmins.find(a => a.name === p.adminName);
-            return {
-              ...p,
-              courseId: fSubj ? fSubj.id : p.courseId,
-              teacherId: fTeach ? fTeach.id : p.teacherId,
-              adminId: fAdmin ? fAdmin.id : p.adminId
-            };
-          });
-
-          await DataService.addPaymentsBatch(finalPaymentsToSave);
-          await DataService.notifyUpload(successCount);
-          alert(`To'lovlar muvaffaqiyatli saqlandi! Yangi elementlar avto-yaratildi: Fanlar(${newSubjectsMap.size}) | Ustozlar(${newTeachersMap.size}) | Adminlar(${newAdminsMap.size})`);
-          await fetchData();
-        }
-      } else {
-        alert(`Bitta ham to'g'ri to'lov topilmadi. Ustun nomlarini rasmga mos ekanligini tekshiring.\nXatolar soni: ${errorCount}`);
+      if (successCount === 0) {
+        alert(`Bitta ham to'g'ri to'lov topilmadi. Ustun nomlarini tekshiring.\nXatolar soni: ${errorCount}`);
+        return;
       }
+
+      const newAdminsList = Array.from(newAdminsMap.values());
+      const newTeachersList = Array.from(newTeachersMap.values());
+      const newSubjectsList = Array.from(newSubjectsMap.values());
+
+      // Boshlang'ich holatda barcha yangi admin va ustozlar tanlangan bo'ladi
+      const initialSelectedAdmins: Record<string, boolean> = {};
+      newAdminsList.forEach(a => { initialSelectedAdmins[a.name] = true; });
+
+      const initialSelectedTeachers: Record<string, boolean> = {};
+      newTeachersList.forEach(t => { initialSelectedTeachers[t.name] = true; });
+
+      setExcelImportData({
+        successCount,
+        errorCount,
+        payments: newPayments,
+        newSubjects: newSubjectsList,
+        newTeachers: newTeachersList,
+        newAdmins: newAdminsList,
+        selectedAdmins: initialSelectedAdmins,
+        selectedTeachers: initialSelectedTeachers,
+      });
+
     } catch (error) {
       console.error("Excel xatoligi:", error);
       alert("Faylni o'qishda xatolik bo'ldi. Fayl .xlsx ekanligiga ishonch hosil qiling.");
     } finally {
       setLoading(false);
       e.target.value = '';
+    }
+  };
+
+  const handleConfirmExcelImport = async () => {
+    if (!excelImportData) return;
+    setLoading(true);
+
+    try {
+      const { newSubjects, newTeachers, newAdmins, selectedAdmins, selectedTeachers, payments: rawPayments, successCount } = excelImportData;
+
+      // 1. Fanlar avtomatik tarzda kiritiladi
+      for (const subj of newSubjects) {
+        await DataService.addSubject(subj.name);
+      }
+      const updatedSubjects = await DataService.getSubjects();
+
+      // 2. Faqat tanlangan ustozlar kiritiladi
+      let teachersAddedCount = 0;
+      for (const t of newTeachers) {
+        if (selectedTeachers[t.name]) {
+          const subjectIds = t.subjectNames.map(subjName => {
+            const found = updatedSubjects.find(s => s.name.toLowerCase() === subjName.toLowerCase());
+            return found ? found.id : '';
+          }).filter(Boolean);
+          await DataService.addTeacher(t.name, subjectIds);
+          teachersAddedCount++;
+        }
+      }
+
+      // 3. Faqat tanlangan adminlar kiritiladi
+      let adminsAddedCount = 0;
+      for (const a of newAdmins) {
+        if (selectedAdmins[a.name]) {
+          await DataService.addAdmin(a.name, a.username, '');
+          adminsAddedCount++;
+        }
+      }
+
+      await new Promise(r => setTimeout(r, 400));
+
+      const [finalSubjects, finalTeachers, finalAdmins] = await Promise.all([
+        DataService.getSubjects(),
+        DataService.getTeachers(),
+        DataService.getAdmins()
+      ]);
+
+      // 4. O'quvchilar to'lovlari avtomatik tarzda to'liq saqlanadi
+      const finalPaymentsToSave = rawPayments.map(p => {
+        const fSubj = finalSubjects.find(s => s.name.toLowerCase() === p.courseName.toLowerCase());
+        const fTeach = finalTeachers.find(t => t.name.toLowerCase() === p.teacherName.toLowerCase());
+        const fAdmin = finalAdmins.find(a => a.name.toLowerCase() === p.adminName.toLowerCase());
+        return {
+          ...p,
+          courseId: fSubj ? fSubj.id : p.courseId,
+          teacherId: fTeach ? fTeach.id : p.teacherId,
+          adminId: fAdmin ? fAdmin.id : p.adminId
+        };
+      });
+
+      await DataService.addPaymentsBatch(finalPaymentsToSave);
+      await DataService.notifyUpload(successCount);
+
+      alert(`✅ Muvaffaqiyatli saqlandi!\n\n💰 To'lovlar: ${successCount} ta avtomatik qo'shildi\n📚 Fanlar: ${newSubjects.length} ta avtomatik qo'shildi\n👤 Tizim Adminlari: ${adminsAddedCount} ta kiritildi\n👨‍🏫 Ustozlar: ${teachersAddedCount} ta kiritildi`);
+
+      setExcelImportData(null);
+      await fetchData();
+    } catch (err) {
+      console.error("Import saqlash xatosi:", err);
+      alert("Saqlashda xatolik yuz berdi");
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -1032,6 +1089,188 @@ const AdminPanel: React.FC = () => {
 
         {activeTab === 'reports' && (
           <div>
+            {/* Excel Import Selection Modal */}
+            {excelImportData && (
+              <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <div className="bg-white rounded-2xl shadow-2xl border border-[#EAE8F2] w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+                  
+                  {/* Modal Header */}
+                  <div className="flex justify-between items-center border-b border-[#EAE8F2] bg-[#F0EDFF] px-6 py-4">
+                    <div>
+                      <h3 className="text-lg font-bold text-[#25263A]">Excel Yuklash: Adminlar va Ustozlarni Tanlash</h3>
+                      <p className="text-xs text-[#9293A8] mt-0.5">Qaysi admin va ustozlar CRMga kiritilishini belgilab oling</p>
+                    </div>
+                    <button 
+                      onClick={() => setExcelImportData(null)} 
+                      className="text-[#9293A8] hover:text-[#25263A] p-1 rounded-lg transition"
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+
+                  {/* Modal Content */}
+                  <div className="p-6 overflow-y-auto space-y-6 flex-1">
+                    
+                    {/* Automatic Info Card */}
+                    <div className="bg-[#DDF8EA]/60 border border-[#DDF8EA] rounded-xl p-3.5 flex items-center gap-3">
+                      <div className="bg-[#166534] text-white p-1 rounded-full text-xs shrink-0">✓</div>
+                      <div className="text-xs text-[#166534]">
+                        <b>Avtomatik yuklanadi:</b> <b>{excelImportData.successCount} ta to'lov</b> va <b>{excelImportData.newSubjects.length} ta yangi fan</b> avtomatik tarzda CRM bazasiga saqlanadi.
+                      </div>
+                    </div>
+
+                    {/* 1. Admins Selection */}
+                    <div className="border border-[#EAE8F2] rounded-xl p-4 bg-white">
+                      <div className="flex justify-between items-center mb-3">
+                        <h4 className="font-bold text-sm text-[#25263A] flex items-center gap-2">
+                          <Users size={16} className="text-[#7563E8]" />
+                          Fayldagi Adminlar ({excelImportData.newAdmins.length} ta yangi)
+                        </h4>
+                        {excelImportData.newAdmins.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allSelected = excelImportData.newAdmins.every(a => excelImportData.selectedAdmins[a.name]);
+                              const updated: Record<string, boolean> = {};
+                              excelImportData.newAdmins.forEach(a => { updated[a.name] = !allSelected; });
+                              setExcelImportData({ ...excelImportData, selectedAdmins: updated });
+                            }}
+                            className="text-xs font-semibold text-[#7563E8] hover:underline"
+                          >
+                            {excelImportData.newAdmins.every(a => excelImportData.selectedAdmins[a.name]) ? "Barchasini bekor qilish" : "Barchasini tanlash"}
+                          </button>
+                        )}
+                      </div>
+
+                      {excelImportData.newAdmins.length === 0 ? (
+                        <p className="text-xs text-[#9293A8] italic">Fayldagi barcha adminlar allaqachon CRM tizimida mavjud.</p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                          {excelImportData.newAdmins.map(admin => {
+                            const isChecked = Boolean(excelImportData.selectedAdmins[admin.name]);
+                            return (
+                              <label
+                                key={admin.name}
+                                className={`flex items-center gap-3 p-2.5 rounded-xl border text-sm cursor-pointer transition duration-150 ${
+                                  isChecked
+                                    ? 'bg-[#F0EDFF]/60 border-[#7563E8] text-[#25263A]'
+                                    : 'bg-white border-[#EAE8F2] text-[#9293A8]'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    setExcelImportData({
+                                      ...excelImportData,
+                                      selectedAdmins: {
+                                        ...excelImportData.selectedAdmins,
+                                        [admin.name]: e.target.checked
+                                      }
+                                    });
+                                  }}
+                                  className="w-4 h-4 rounded text-[#7563E8] focus:ring-[#7563E8]"
+                                />
+                                <div className="truncate">
+                                  <div className="font-semibold text-xs text-[#25263A] truncate">{admin.name}</div>
+                                  <div className="text-[10px] text-[#9293A8]">login: {admin.username}</div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Teachers Selection */}
+                    <div className="border border-[#EAE8F2] rounded-xl p-4 bg-white">
+                      <div className="flex justify-between items-center mb-3">
+                        <h4 className="font-bold text-sm text-[#25263A] flex items-center gap-2">
+                          <GraduationCap size={16} className="text-[#7563E8]" />
+                          Fayldagi Ustozlar ({excelImportData.newTeachers.length} ta yangi)
+                        </h4>
+                        {excelImportData.newTeachers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const allSelected = excelImportData.newTeachers.every(t => excelImportData.selectedTeachers[t.name]);
+                              const updated: Record<string, boolean> = {};
+                              excelImportData.newTeachers.forEach(t => { updated[t.name] = !allSelected; });
+                              setExcelImportData({ ...excelImportData, selectedTeachers: updated });
+                            }}
+                            className="text-xs font-semibold text-[#7563E8] hover:underline"
+                          >
+                            {excelImportData.newTeachers.every(t => excelImportData.selectedTeachers[t.name]) ? "Barchasini bekor qilish" : "Barchasini tanlash"}
+                          </button>
+                        )}
+                      </div>
+
+                      {excelImportData.newTeachers.length === 0 ? (
+                        <p className="text-xs text-[#9293A8] italic">Fayldagi barcha ustozlar allaqachon CRM tizimida mavjud.</p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
+                          {excelImportData.newTeachers.map(teacher => {
+                            const isChecked = Boolean(excelImportData.selectedTeachers[teacher.name]);
+                            return (
+                              <label
+                                key={teacher.name}
+                                className={`flex items-center gap-3 p-2.5 rounded-xl border text-sm cursor-pointer transition duration-150 ${
+                                  isChecked
+                                    ? 'bg-[#F0EDFF]/60 border-[#7563E8] text-[#25263A]'
+                                    : 'bg-white border-[#EAE8F2] text-[#9293A8]'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    setExcelImportData({
+                                      ...excelImportData,
+                                      selectedTeachers: {
+                                        ...excelImportData.selectedTeachers,
+                                        [teacher.name]: e.target.checked
+                                      }
+                                    });
+                                  }}
+                                  className="w-4 h-4 rounded text-[#7563E8] focus:ring-[#7563E8]"
+                                />
+                                <div className="truncate">
+                                  <div className="font-semibold text-xs text-[#25263A] truncate">{teacher.name}</div>
+                                  <div className="text-[10px] text-[#9293A8] truncate">
+                                    {teacher.subjectNames.length > 0 ? teacher.subjectNames.join(', ') : 'Fan biriktirilmagan'}
+                                  </div>
+                                </div>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                  </div>
+
+                  {/* Modal Footer */}
+                  <div className="flex justify-end gap-3 border-t border-[#EAE8F2] px-6 py-4 bg-gray-50/50">
+                    <button
+                      type="button"
+                      onClick={() => setExcelImportData(null)}
+                      className="px-4 py-2 rounded-xl border border-[#EAE8F2] text-sm font-medium text-[#9293A8] hover:text-[#25263A] hover:bg-[#F5F3FF] transition duration-150"
+                    >
+                      Bekor qilish
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmExcelImport}
+                      className="bg-[#7563E8] text-white px-5 py-2 rounded-xl text-sm font-semibold hover:bg-[#6352d4] transition duration-150 shadow-sm flex items-center gap-2"
+                    >
+                      <Save size={16} /> Tasdiqlash va Saqlash
+                    </button>
+                  </div>
+
+                </div>
+              </div>
+            )}
+
             {/* Edit Payment Modal */}
             {editingPayment && (
               <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
