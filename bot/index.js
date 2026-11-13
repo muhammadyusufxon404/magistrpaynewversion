@@ -837,14 +837,8 @@ const sendPaymentNotificationToBotAdmins = async (payment, targetChatIds = null)
     }
   };
 
-  const uzNow = getUzDateParts(new Date());
-  const todayPayments = filterPaymentsByDayKey(data.payments, uzNow.dayKey);
-  const todayCount = todayPayments.length;
-  const totalCount = data.payments.length;
-
   const text = [
     `<b>💳 Yangi to‘lov kiritildi!</b>`,
-    `🔢 <b>To‘lov soni:</b> Bugun ${todayCount}-to‘lov (Jami: ${totalCount} ta)`,
     '',
     `👤 <b>Ismi:</b> ${escapeHtml(payment.studentName)}`,
     `💰 <b>To‘lov:</b> ${escapeHtml(toCurrency(Number(payment.amount || 0)).replace("so'm", "so‘m"))}`,
