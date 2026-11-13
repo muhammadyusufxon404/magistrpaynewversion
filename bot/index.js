@@ -674,17 +674,17 @@ const buildPaymentsRows = (payments, mode = 'date', options = {}) => {
     }
   };
 
-  const rows = payments.map((p, i) => ({
+const rows = payments.map((p, i) => ({
     '№': i + 1,
-    Sana: formatReportDateTime(p.date),
     Ismi: p.studentName || '',
     'To‘lov': Number(p.amount || 0),
     Kurs: p.courseName || '',
     Oy: p.month || monthNames[(paymentMonthNumber(p) ?? 1) - 1] || '',
-    'Tolov turi': p.paymentType || '',
-    "O‘qituvchi": p.teacherName || '',
-    Admin: p.adminName || '',
     Izoh: p.note || '',
+    Admin: p.adminName || '',
+    "O‘qituvchi": p.teacherName || '',
+    Vaqt: formatReportDateTime(p.date),
+    'Tolov turi': p.paymentType || '',
   }));
 
   if (options.includeSummary === false || payments.length === 0) return rows;
@@ -704,10 +704,10 @@ const buildPaymentsRows = (payments, mode = 'date', options = {}) => {
   return [
     ...rows,
     {},
-    { Sana: '📊 Jami', 'To‘lov': formatExcelMoney(total) },
-    { Sana: '💳 Klik', 'To‘lov': formatExcelMoney(clickTotal) },
-    { Sana: '💵 Naqd', 'To‘lov': formatExcelMoney(cashTotal) },
-    { Sana: '📠 Terminal', 'To‘lov': formatExcelMoney(terminalTotal) },
+    { Ismi: '📊 Jami', 'To‘lov': formatExcelMoney(total) },
+    { Ismi: '💳 Klik', 'To‘lov': formatExcelMoney(clickTotal) },
+    { Ismi: '💵 Naqd', 'To‘lov': formatExcelMoney(cashTotal) },
+    { Ismi: '📠 Terminal', 'To‘lov': formatExcelMoney(terminalTotal) },
   ];
 };
 

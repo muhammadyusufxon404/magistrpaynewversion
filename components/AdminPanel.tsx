@@ -1397,7 +1397,7 @@ const AdminPanel: React.FC = () => {
               <div className="flex-1 text-left">
                 <h3 className="text-base font-bold text-gray-800 mb-1">Excel orqali To'lovlarni Yuklash</h3>
                 <p className="text-xs text-gray-500">
-                  Ustunlar: <span className="font-mono bg-white px-1 rounded border">Ismi | To'lov | Kurs | Oy | Izoh | Admin | O'qituvchi | Vaqt | Tolov turi</span>
+                  Ustunlar: <span className="font-mono bg-white px-1 rounded border">№ | Ismi | To‘lov | Kurs | Oy | Izoh | Admin | O‘qituvchi | Vaqt | Tolov turi</span>
                 </p>
               </div>
               <div>
