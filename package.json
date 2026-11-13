@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently \"vite\" \"node --no-warnings bot/index.js\"",
+    "dev": "npm run build && node --no-warnings bot/index.js",
     "dev:web": "vite",
     "start": "node --no-warnings bot/index.js",
     "build": "vite build",

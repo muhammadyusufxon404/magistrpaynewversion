@@ -11,14 +11,13 @@ export default defineConfig(({ mode }) => {
         port: webPort,
         strictPort: true,
         host: '0.0.0.0',
-        allowedHosts: [
-          'magistrpay-production.up.railway.app',
-          '.up.railway.app',
-        ],
+        allowedHosts: true,
         proxy: {
           '/sync': `http://127.0.0.1:${botPort}`,
           '/state': `http://127.0.0.1:${botPort}`,
           '/notify-payment': `http://127.0.0.1:${botPort}`,
+          '/notify-upload': `http://127.0.0.1:${botPort}`,
+          '/server-time': `http://127.0.0.1:${botPort}`,
           '/health': `http://127.0.0.1:${botPort}`,
           '/debug-storage': `http://127.0.0.1:${botPort}`,
         },

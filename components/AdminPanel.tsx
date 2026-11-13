@@ -445,21 +445,97 @@ const AdminPanel: React.FC = () => {
             }
           }
 
-          let dateStr = new Date().toISOString();
-          const rawVaqt = normalizedRow['vaqt'];
-          if (rawVaqt instanceof Date) {
-            dateStr = rawVaqt.toISOString();
-          } else if (rawVaqt) {
-            let strVaqt = String(rawVaqt).trim();
-            const match = strVaqt.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})/);
-            if (match) {
-              strVaqt = `${match[3]}-${match[2]}-${match[1]}T09:00:00.000Z`;
+          const parseExcelDateTime = (value: unknown): string => {
+            const pad2 = (n: number) => String(n).padStart(2, '0');
+            const buildTashkentIso = (y: number, m: number, d: number, hh = 9, mm = 0, ss = 0): string | null => {
+              if (m < 1 || m > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59) return null;
+              const iso = `${y}-${pad2(m)}-${pad2(d)}T${pad2(hh)}:${pad2(mm)}:${pad2(ss)}+05:00`;
+              const parsed = new Date(iso);
+              if (Number.isNaN(parsed.getTime())) return null;
+              return parsed.toISOString();
+            };
+
+            if (value instanceof Date && !Number.isNaN(value.getTime())) {
+              return value.toISOString();
             }
-            const parsedDate = new Date(strVaqt);
-            if (!isNaN(parsedDate.getTime())) {
-              dateStr = parsedDate.toISOString();
+
+            if (typeof value === 'number' && Number.isFinite(value)) {
+              const code = XLSX.SSF.parse_date_code(value);
+              if (code && code.y && code.m && code.d) {
+                const iso = buildTashkentIso(
+                  code.y,
+                  code.m,
+                  code.d,
+                  code.H || 0,
+                  code.M || 0,
+                  Math.floor(code.S || 0)
+                );
+                if (iso) return iso;
+              }
             }
-          }
+
+            if (value !== undefined && value !== null && String(value).trim() !== '') {
+              const strVaqt = String(value).replace(/\u00A0/g, ' ').trim();
+
+              // 1. YYYY-MM-DD HH:mm:ss / YYYY.MM.DD HH:mm / YYYY-MM-DDTHH:mm:ss (with optional Z or offset)
+              const ymdMatch = strVaqt.match(
+                /^(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:[T,\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/i
+              );
+              if (ymdMatch) {
+                const [, yStr, mStr, dStr, hhStr, mmStr, ssStr, tz] = ymdMatch;
+                if (tz) {
+                  const normalizedIso = `${yStr}-${pad2(Number(mStr))}-${pad2(Number(dStr))}T${pad2(Number(hhStr || 0))}:${pad2(Number(mmStr || 0))}:${pad2(Number(ssStr || 0))}${tz}`;
+                  const parsed = new Date(normalizedIso);
+                  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+                } else {
+                  const iso = buildTashkentIso(
+                    Number(yStr),
+                    Number(mStr),
+                    Number(dStr),
+                    hhStr !== undefined ? Number(hhStr) : 9,
+                    mmStr !== undefined ? Number(mmStr) : 0,
+                    ssStr !== undefined ? Number(ssStr) : 0
+                  );
+                  if (iso) return iso;
+                }
+              }
+
+              // 2. DD.MM.YYYY HH:mm:ss / DD/MM/YYYY / DD-MM-YYYY
+              const dmyMatch = strVaqt.match(
+                /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:[T,\s]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/
+              );
+              if (dmyMatch) {
+                const [, dStr, mStr, yStr, hhStr, mmStr, ssStr] = dmyMatch;
+                const iso = buildTashkentIso(
+                  Number(yStr),
+                  Number(mStr),
+                  Number(dStr),
+                  hhStr !== undefined ? Number(hhStr) : 9,
+                  mmStr !== undefined ? Number(mmStr) : 0,
+                  ssStr !== undefined ? Number(ssStr) : 0
+                );
+                if (iso) return iso;
+              }
+
+              // 3. Generic fallback (convert space before time to T if needed)
+              const parsedDate = new Date(strVaqt);
+              if (!Number.isNaN(parsedDate.getTime())) {
+                return parsedDate.toISOString();
+              }
+            }
+
+            return new Date().toISOString();
+          };
+
+          const rawVaqt =
+            normalizedRow['vaqt'] ??
+            normalizedRow['sana'] ??
+            normalizedRow['tolovvaqti'] ??
+            normalizedRow['tolovsanasi'] ??
+            normalizedRow['sanavaqt'] ??
+            normalizedRow['date'] ??
+            normalizedRow['time'];
+          const dateStr = parseExcelDateTime(rawVaqt);
 
           newPayments.push({
             studentName,

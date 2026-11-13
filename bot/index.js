@@ -1,4 +1,4 @@
-﻿import 'dotenv/config';
+import 'dotenv/config';
 process.env.NTBA_FIX_350 = '1';
 import express from 'express';
 import cors from 'cors';
@@ -17,7 +17,7 @@ const toValidPort = (value) => {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 && n <= 65535 ? n : null;
 };
-const PORT = toValidPort(process.env.PORT) ?? toValidPort(process.env.BOT_SERVER_PORT) ?? 3001;
+const PORT = toValidPort(process.env.PORT) ?? toValidPort(process.env.BOT_SERVER_PORT) ?? 3000;
 const SYNC_SECRET = (process.env.BOT_SYNC_SECRET || '').trim();
 const SUPER_ADMIN_TELEGRAM_ID = (process.env.SUPER_ADMIN_TELEGRAM_ID || '').trim();
 const ENV_FALLBACK_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -163,6 +163,7 @@ const initPostgresBackend = async () => {
   try {
     dbPool = new Pool({
       connectionString: DATABASE_URL,
+      connectionTimeoutMillis: 3000,
       ssl: DATABASE_URL.includes('sslmode=require') ? { rejectUnauthorized: false } : undefined,
     });
 
@@ -1674,6 +1675,7 @@ if (fs.existsSync(DIST_DIR)) {
       req.path.startsWith('/state') ||
       req.path.startsWith('/notify-payment') ||
       req.path.startsWith('/notify-upload') ||
+      req.path.startsWith('/server-time') ||
       req.path.startsWith('/health') ||
       req.path.startsWith('/debug-storage')
     ) {
